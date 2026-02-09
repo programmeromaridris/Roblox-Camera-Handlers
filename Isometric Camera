@@ -1,0 +1,43 @@
+
+-- // Services
+local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+
+
+-- // Scope Variables
+local currentCam = workspace.CurrentCamera
+local player = game.Players.LocalPlayer
+local character = script.Parent
+local head = character:WaitForChild("Head")
+
+-- // Constants
+local MIN_ZOOM = 12.5
+local MAX_ZOOM = 50
+local ZOOM_SPEED = 2
+
+--- Base offset
+local baseOffsetDir = Vector3.new(1, 1.2, 1).Unit
+local currentZoom = 25
+
+
+-------------------------------------------------------------------------
+
+UIS.InputChanged:Connect(function(input, gp)
+	if gp then return end
+	
+	if input.UserInputType == Enum.UserInputType.MouseWheel then
+		local scrollDir = input.Position.Z
+			-- 1 for scroll up, -1 for down
+		currentZoom = math.clamp(currentZoom - (scrollDir * ZOOM_SPEED), MIN_ZOOM, MAX_ZOOM)
+	end
+end)
+
+local function update(deltaTime: number)
+	-- calc the new offset: dir * magnitude
+	local dynamicOffset = baseOffsetDir * currentZoom
+	
+	local cameraCFrame = CFrame.lookAt(head.Position + dynamicOffset, head.Position)
+	currentCam.CFrame = cameraCFrame
+end
+
+RS.RenderStepped:Connect(update)
