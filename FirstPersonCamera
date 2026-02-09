@@ -1,0 +1,163 @@
+
+
+--// Services
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+local char = script.Parent
+local humanoid = char:WaitForChild("Humanoid")
+local UIS = game:GetService("UserInputService")
+
+
+--
+local camera = workspace.CurrentCamera
+camera.CameraType = Enum.CameraType.Scriptable -- take control away from robloxs default camera script
+
+UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+UIS.MouseIconEnabled = false
+
+-- re-lock the mouse if the player clicks back into the game window
+UIS.WindowFocused:Connect(function()
+	UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+	UIS.MouseIconEnabled = false
+end)
+
+----------------
+
+-- // ==============
+-- Variables/Config
+-- // ==============
+local bobSpeed = 0.2 -- base speed of the idle head bob
+local bobDistance = 0.2 -- how far the camera bobs up and down
+local bobWalkMulti = 55 -- how much faster it goes when walking
+
+local walkVThreshold = 9 -- velocity required to switch from "idle bob" to "walking bob"
+-- walk velocity threshold
+
+
+local defaultFOV = 60
+local targetFOV = 60 
+local fovChange = 8 -- how much extra fov the player gets at top speed
+local maxFOVvelocity = 10
+local fovSmooth = 3
+
+local sensitivity = 0.4
+local unlockMouseButton = Enum.KeyCode.F
+local maxVerticalAngle = math.rad(80)
+local camOffset =  2 -- height of the camera relative to the characters feet
+local turnLeanAmt = 320 -- math divisor to calculate tilt based on mouse movement
+local turnLeanSmoothing = 0.9
+local turnLeanMax = .2
+
+local camSmooth = 16
+
+local targetCFrame = CFrame.new()
+local targetRot = CFrame.Angles(0, 0, 0)
+local verticalAngle = 0
+local horizontalAngle = 0
+local zAngle = 0
+-------------------
+
+-- handles turning the mouse/touchpad into rotation data
+local function UpdateCameraRotation(change)
+	local c = change * sensitivity
+	horizontalAngle += math.rad(c.x)
+
+ -- Calculate Z tilt based on how fast the mouse moved horizontally
+  zAngle = math.clamp(zAngle * (c.x / turnLeanAmt), -turnLeanMax, turnLeanMax)
+	verticalAngle = math.clamp(verticalAngle + math.rad(c.y), -maxVerticalAngle, maxVerticalAngle)
+   -- clamp the vertical angle here
+	
+	targetRot = CFrame.Angles(0, horizontalAngle, 0) * CFrame.Angles(verticalAngle, 0 , 0 )
+end
+
+ -- calculates the camera's position in the world
+local function UpdateCameraPosition()
+ --  math sine wave for the head bobbing
+	local bobPos = math.sin(tick() * bobSpeed) * bobDistance
+
+ -- If walking fast enough, speed up the bobbing significantly
+	if char.PrimaryPart.AssemblyLinearVelocity.Magnitude >= walkVThreshold then
+		bobPos = math.sin(tick() * (bobSpeed * bobWalkMulti)) * bobDistance
+	end
+	
+	local offset = Vector3.new(0, camOffset + bobPos, 0) 
+	local targetPos = char.PrimaryPart.Position + offset
+	
+	targetCFrame = CFrame.new(targetPos) * targetRot
+end
+
+
+-- gradually brings the Z-tilt back to 0 so the camera doesn't stay tilted
+local function SmoothCameraZAxis(deltaTime)
+	local amt = deltaTime / turnLeanSmoothing
+	
+	if zAngle > 0 then
+		zAngle = math.max(zAngle - amt, 0)
+	else
+		zAngle = math.min(zAngle + amt, 0)
+	end
+	
+	local zRotation = CFrame.Angles(0, 0, zAngle)
+	targetRot = CFrame.Angles(0, horizontalAngle, 0) * CFrame.Angles(verticalAngle, 0, 0) * zRotation
+end
+
+-- adjusts FOV based on movement speed (creates a "speeding up" effect)
+local function UpdateFOV(deltaTime)
+	local velocity = char.PrimaryPart.AssemblyLinearVelocity.Magnitude
+	local normalizedVelocity = math.clamp(velocity / maxFOVvelocity, 0, 1)
+	targetFOV = defaultFOV + (normalizedVelocity * fovChange)
+	
+	camera.FieldOfView = camera.FieldOfView + (targetFOV - camera.FieldOfView) * deltaTime * fovSmooth	
+end
+
+-- listen for mouse movement
+UIS.InputChanged:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		UpdateCameraRotation(-Vector3.new(input.Delta.X, input.Delta.Y, 0))
+	end
+end)
+
+-- toggle the cursor with the F key
+UIS.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == unlockMouseButton then
+		if UIS.MouseIconEnabled then
+			UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+			UIS.MouseIconEnabled = false
+		else
+			UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
+			UIS.MouseIconEnabled = true
+		end
+	end
+end)
+
+-- mobile support
+UIS.TouchMoved:Connect(function(touch, processed)
+	if processed then return end
+	
+	UpdateCameraRotation(-Vector3.new(touch.Delta.X, touch.Delta.Y, 0)) 
+end)
+
+-- runs every frame before the camera renders
+RunService.RenderStepped:Connect(function(deltaTime)
+	
+	UpdateCameraPosition()
+	SmoothCameraZAxis(deltaTime)
+	UpdateFOV(deltaTime)
+	
+	camera.CFrame = camera.CFrame:Lerp(targetCFrame, deltaTime * camSmooth)
+	
+	local _, camY, _ = camera.CFrame:ToOrientation()
+	char:PivotTo(CFrame.new(char.PrimaryPart.Position) * CFrame.Angles(0, camY, 0))
+end)
+
+-- turn the character invisible so the camera isn't obscured by the player's own head
+for _, child in ipairs(char:GetDescendants()) do
+	if child:IsA("BasePart") then
+			print("Making body parts invisible!")
+			child.Transparency = 1
+		end
+	end
+end
