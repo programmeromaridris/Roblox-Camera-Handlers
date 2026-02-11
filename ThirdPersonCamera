@@ -1,0 +1,218 @@
+-- ==========================================================
+-- References
+-- ==========================================================
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local UIS = game:GetService("UserInputService")
+local camera = workspace.CurrentCamera
+
+
+-- ============================================================
+-- Variables
+-- ============================================================
+
+-- Running/FOV variables
+local isRunning = false
+local minSpeed = 16
+local maxSpeed = 20
+
+-- Lerping based on time, not walkspeed
+local runtime = 0
+local timeToMax = 0.5
+
+-- FOV Config
+local minFOV = 70
+local maxFOV = 90
+
+------------------------
+
+-- Camera sway and bobble variables.
+local turn = 0
+
+local Lerp = function(a, b, t)
+	return a + (b - a ) * t
+end;
+
+
+--------------------------
+
+-- Camera shake variables.
+local start = tick()
+local lastHealth = humanoid.Health
+
+
+-- ============================================================
+-- Functions
+-- ============================================================
+
+
+
+-- ========================
+-- Adjusting the FOV based on movement speed.
+-- ========================
+local function AdjustFOV(dt)
+	
+	local player = Players.LocalPlayer
+	local character = player.Character or player.CharacterAdded:Wait()
+	local humanoid = character:WaitForChild("Humanoid")
+
+	if humanoid and character then
+	
+	local walkspeed = humanoid.WalkSpeed 
+	local moving = humanoid.MoveDirection.Magnitude > 0
+	local running =  walkspeed >= maxSpeed and moving
+	
+	if running then
+		-- build runup w time
+		runtime = math.clamp(runtime + dt, 0, timeToMax)
+		
+	else 
+		-- decay runup w time
+		runtime = math.clamp(runtime - dt, 0, timeToMax)
+	end
+	
+	local alpha = runtime / timeToMax
+	
+	-- lerp fov
+	camera.FieldOfView = minFOV + (maxFOV - minFOV) * alpha
+
+ end
+end 
+
+
+
+
+-- ================================
+-- Camera sway effect.
+-- ================================
+
+RunService:BindToRenderStep("CameraSway", Enum.RenderPriority.Camera.Value + 1, function(deltaTime)
+	
+	local player = Players.LocalPlayer
+	local character = player.Character or player.CharacterAdded:Wait()
+	local humanoid = character:WaitForChild("Humanoid")
+
+	if humanoid and character then
+	
+	local mouseDelta = UIS:GetMouseDelta() 
+	-- Getting the user's mouse details to calculate how far it's moved.
+	
+	turn = Lerp(turn, math.clamp(mouseDelta.X, -1.8, 1.8), (7.5 * deltaTime))
+	-- Multiply deltaTime for a smoother effect
+	
+	camera.CFrame = camera.CFrame * CFrame.Angles(0, 0, math.rad(turn))
+	
+	end
+end)
+
+
+-- ================================
+-- Camera bobble effect.
+-- ================================
+RunService.RenderStepped:Connect(function()
+	
+	local player = Players.LocalPlayer
+	local character = player.Character or player.CharacterAdded:Wait()
+	local humanoid = character:WaitForChild("Humanoid")
+
+	if humanoid and character then
+		
+	local time = tick()
+	
+	if humanoid.MoveDirection.Magnitude > 0 and humanoid.WalkSpeed > minSpeed then
+	
+		local X = math.cos(time * 10)	/ 9 -- to make the bobble less obnoxious, divide
+		local Y = math.abs (math.sin(time * 10)) / 7 -- math.abs so if its negative we dont get fucked over
+		
+		local Total = Vector3.new(X, Y, 0)
+		humanoid.CameraOffset = humanoid.CameraOffset:lerp(Total, 0.25)
+	else
+		humanoid.CameraOffset = humanoid.CameraOffset * 0.75
+	end
+	end
+end)
+
+-- =====================================
+-- Camera shake on damage.
+-- =====================================
+function shakeCamera(initialTrauma, shakeCentre, blur)
+	
+	local player = Players.LocalPlayer
+	local character = player.Character or player.CharacterAdded:Wait()
+	local humanoid = character:WaitForChild("Humanoid")
+
+	if humanoid and character then
+	
+	local iterator = 0
+	local seed = Random.new():NextNumber()
+	
+	local blurEffect = nil
+	if blur == true then
+		blurEffect = Instance.new("BlurEffect")
+		blurEffect.Size = 0
+		blurEffect.Parent = game.Lighting
+	end
+	
+	while initialTrauma > 0 do -- Allows us to create a shake that decreases gradually over time
+		RunService.Heartbeat:Wait()
+		local now = tick() - start -- We find the difference between the current time and start variable.
+		iterator += 1 -- We increment the iterator value.
+		
+		local shake = (initialTrauma ^ 2)
+		
+		if shakeCentre then 
+			local distance = (camera.CFrame.Position - shakeCentre).Magnitude
+			
+			shake = shake / math.clamp((distance * 0.1), 0.7, math.huge)
+		end
+		
+		local noiseX = (math.noise(iterator, now, seed)) * shake
+		local noiseY =  (math.noise(iterator + 1, now, seed)) * shake
+		local noiseZ = (math.noise(iterator + 2 + 1, now, seed)) * shake 
+
+		humanoid.CameraOffset = Vector3.new(noiseX, noiseY, noiseZ)
+		camera.CFrame = camera.CFrame * CFrame.Angles(noiseX / 50, noiseY / 50, noiseZ / 50)
+		
+		if blurEffect then
+			blurEffect.Size = shake * 12
+		end
+		
+		local fallOffSpeed = 1.6
+		initialTrauma = math.clamp(initialTrauma - fallOffSpeed * RunService.Heartbeat:Wait(), 0, 1)
+		
+	end
+	humanoid.CameraOffset = Vector3.new(0,0,0)
+	
+	if blurEffect then
+		blurEffect:Destroy()
+	end
+	end
+end
+
+
+humanoid.HealthChanged:Connect(function(newHealth)
+
+	local player = Players.LocalPlayer
+	local character = player.Character or player.CharacterAdded:Wait()
+	local humanoid = character:WaitForChild("Humanoid")
+
+	if humanoid and character then
+
+	
+	local damageTaken = lastHealth - newHealth
+
+	if damageTaken >= 20 then
+		shakeCamera(1, nil, true)
+		print("Player just took 20 or more damage!")
+		
+	end
+
+	lastHealth = newHealth
+	end
+end)
+
+RunService.RenderStepped:Connect(AdjustFOV)
